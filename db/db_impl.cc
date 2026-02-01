@@ -1086,9 +1086,6 @@ Status DBImpl::OpenCompactionOutputFile(CompactionState* compact) {
   const std::string primary_dir =
       replica_dirs.empty() ? dbname_ : replica_dirs[0];
 
-  const std::vector<uint32_t> replica_disks =
-      PickReplicaDisks(options_, meta.number);
-
   // Make the output file on the primary directory.
   std::string fname = TableFileName(primary_dir, file_number);
   Status s = env_->NewWritableFile(fname, &compact->outfile);

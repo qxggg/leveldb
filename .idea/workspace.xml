@@ -40,21 +40,6 @@
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cmake-build-debug/.ninja_deps" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/.ninja_deps" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cmake-build-debug/.ninja_log" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/.ninja_log" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/builder.cc.o" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/builder.cc.o" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/dumpfile.cc.o" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/dumpfile.cc.o" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/repair.cc.o" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/repair.cc.o" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/table_cache.cc.o" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/table_cache.cc.o" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/version_edit.cc.o" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/version_edit.cc.o" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/version_set.cc.o" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/CMakeFiles/leveldb.dir/db/version_set.cc.o" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/Testing/Temporary/LastTest.log" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/Testing/Temporary/LastTest.log" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmake-build-debug/libleveldb.a" beforeDir="false" afterPath="$PROJECT_DIR$/cmake-build-debug/libleveldb.a" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/db/db_impl.cc" beforeDir="false" afterPath="$PROJECT_DIR$/db/db_impl.cc" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/db/table_cache.cc" beforeDir="false" afterPath="$PROJECT_DIR$/db/table_cache.cc" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/db/table_cache.h" beforeDir="false" afterPath="$PROJECT_DIR$/db/table_cache.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/db/version_edit.cc" beforeDir="false" afterPath="$PROJECT_DIR$/db/version_edit.cc" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/db/version_edit.h" beforeDir="false" afterPath="$PROJECT_DIR$/db/version_edit.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/db/version_set.cc" beforeDir="false" afterPath="$PROJECT_DIR$/db/version_set.cc" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/test/test.cc" beforeDir="false" afterPath="$PROJECT_DIR$/test/test.cc" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
