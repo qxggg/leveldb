@@ -39,6 +39,96 @@ namespace leveldb {
 
 const int kNumNonTableCacheFiles = 10;
 
+namespace {
+
+// Push `dir` into `dirs` if it is non-empty and not already present.
+static void PushUniqueDir(std::vector<std::string>* dirs, const std::string& dir) {
+  if (dir.empty()) return;
+  if (std::find(dirs->begin(), dirs->end(), dir) != dirs->end()) return;
+  dirs->push_back(dir);
+}
+
+// Deterministically pick replica directories for a table file number.
+// - If multi-disk is disabled, returns {dbname}.
+// - If enabled, returns up to `replication_factor` distinct dirs from
+//   Options::data_dirs, in a round-robin order starting at file_number % N.
+static std::vector<std::string> PickReplicaDirs(const Options& options,
+                                                const std::string& dbname,
+                                                uint64_t file_number) {
+  std::vector<std::string> dirs;
+  if (!options.enable_multi_disk || options.data_dirs.empty()) {
+    dirs.push_back(dbname);
+    return dirs;
+  }
+
+  const size_t n = options.data_dirs.size();
+  const size_t start = static_cast<size_t>(file_number % n);
+  const size_t want = static_cast<size_t>(options.replication_factor);
+
+  dirs.reserve(std::min(want, n));
+  for (size_t i = 0; i < n && dirs.size() < want; ++i) {
+    PushUniqueDir(&dirs, options.data_dirs[(start + i) % n]);
+  }
+
+  // Extremely defensive fallback: never return empty.
+  if (dirs.empty()) dirs.push_back(dbname);
+  return dirs;
+}
+
+static std::string JoinDirsForLog(const std::vector<std::string>& dirs) {
+  std::string out;
+  for (size_t i = 0; i < dirs.size(); ++i) {
+    if (i) out.append(", ");
+    out.append(dirs[i]);
+  }
+  return out;
+}
+
+// Simple file copy using Env. Used for multi-disk replication.
+// Best-effort cleans up a partially written dst on error.
+static Status CopyFile(Env* env, const std::string& src, const std::string& dst) {
+  // Best-effort cleanup (idempotency).
+  env->RemoveFile(dst);
+
+  SequentialFile* in = nullptr;
+  WritableFile* out = nullptr;
+
+  Status s = env->NewSequentialFile(src, &in);
+  if (!s.ok()) return s;
+
+  s = env->NewWritableFile(dst, &out);
+  if (!s.ok()) {
+    delete in;
+    return s;
+  }
+
+  constexpr size_t kBufSize = 1024 * 1024;  // 1MB
+  std::string scratch;
+  scratch.resize(kBufSize);
+  Slice fragment;
+
+  while (true) {
+    s = in->Read(kBufSize, &fragment, &scratch[0]);
+    if (!s.ok()) break;
+    if (fragment.empty()) break;
+    s = out->Append(fragment);
+    if (!s.ok()) break;
+  }
+
+  if (s.ok()) s = out->Sync();
+  if (s.ok()) s = out->Close();
+
+  delete out;
+  delete in;
+
+  if (!s.ok()) {
+    env->RemoveFile(dst);
+  }
+  return s;
+}
+
+}  // namespace
+
 // Information kept for every waiting writer
 struct DBImpl::Writer {
   explicit Writer(port::Mutex* mu)
@@ -222,6 +312,7 @@ void DBImpl::MaybeIgnoreError(Status* s) const {
   }
 }
 
+
 void DBImpl::RemoveObsoleteFiles() {
   mutex_.AssertHeld();
 
@@ -231,50 +322,95 @@ void DBImpl::RemoveObsoleteFiles() {
     return;
   }
 
-  // Make a set of all of the live files
+  // Make a set of all of the live files.
   std::set<uint64_t> live = pending_outputs_;
   versions_->AddLiveFiles(&live);
 
-  std::vector<std::string> filenames;
-  env_->GetChildren(dbname_, &filenames);  // Ignoring errors on purpose
-  uint64_t number;
-  FileType type;
-  std::vector<std::string> files_to_delete;
-  for (std::string& filename : filenames) {
-    if (ParseFileName(filename, &number, &type)) {
+  // In multi-disk mode, table/temp files may live under Options::data_dirs.
+  // Scan the metadata dir (dbname_) plus all configured data dirs.
+  std::vector<std::string> dirs_to_scan;
+  dirs_to_scan.push_back(dbname_);
+  auto push_unique_dir = [&](const std::string& dir) {
+    if (dir.empty()) return;
+    for (const auto& d : dirs_to_scan) {
+      if (d == dir) return;
+    }
+    dirs_to_scan.push_back(dir);
+  };
+  if (options_.enable_multi_disk) {
+    for (const auto& d : options_.data_dirs) {
+      push_unique_dir(d);
+    }
+  }
+
+  struct DeleteItem {
+    std::string dir;
+    std::string filename;
+    uint64_t number;
+    FileType type;
+  };
+  std::vector<DeleteItem> files_to_delete;
+
+  for (const std::string& dir : dirs_to_scan) {
+    std::vector<std::string> filenames;
+    Status ds = env_->GetChildren(dir, &filenames);  // Ignore errors on purpose.
+    if (!ds.ok()) {
+      continue;
+    }
+
+    uint64_t number;
+    FileType type;
+    for (std::string& filename : filenames) {
+      if (!ParseFileName(filename, &number, &type)) {
+        continue;
+      }
+
       bool keep = true;
-      switch (type) {
-        case kLogFile:
-          keep = ((number >= versions_->LogNumber()) ||
-                  (number == versions_->PrevLogNumber()));
-          break;
-        case kDescriptorFile:
-          // Keep my manifest file, and any newer incarnations'
-          // (in case there is a race that allows other incarnations)
-          keep = (number >= versions_->ManifestFileNumber());
-          break;
-        case kTableFile:
-          keep = (live.find(number) != live.end());
-          break;
-        case kTempFile:
-          // Any temp files that are currently being written to must
-          // be recorded in pending_outputs_, which is inserted into "live"
-          keep = (live.find(number) != live.end());
-          break;
-        case kCurrentFile:
-        case kDBLockFile:
-        case kInfoLogFile:
-          keep = true;
-          break;
+      if (dir == dbname_) {
+        // Normal LevelDB logic for files in the metadata directory.
+        switch (type) {
+          case kLogFile:
+            keep = ((number >= versions_->LogNumber()) ||
+                    (number == versions_->PrevLogNumber()));
+            break;
+          case kDescriptorFile:
+            // Keep my manifest file, and any newer incarnations'
+            keep = (number >= versions_->ManifestFileNumber());
+            break;
+          case kTableFile:
+            keep = (live.find(number) != live.end());
+            break;
+          case kTempFile:
+            keep = (live.find(number) != live.end());
+            break;
+          case kCurrentFile:
+          case kDBLockFile:
+          case kInfoLogFile:
+            keep = true;
+            break;
+        }
+      } else {
+        // For data dirs: only delete table/temp files based on liveness.
+        // Keep other file types (they are unexpected in data dirs).
+        switch (type) {
+          case kTableFile:
+          case kTempFile:
+            keep = (live.find(number) != live.end());
+            break;
+          default:
+            keep = true;
+            break;
+        }
       }
 
       if (!keep) {
-        files_to_delete.push_back(std::move(filename));
+        files_to_delete.push_back(DeleteItem{dir, filename, number, type});
         if (type == kTableFile) {
           table_cache_->Evict(number);
         }
-        Log(options_.info_log, "Delete type=%d #%lld\n", static_cast<int>(type),
-            static_cast<unsigned long long>(number));
+        Log(options_.info_log, "Delete dir=%s type=%d #%lld (%s)", dir.c_str(),
+            static_cast<int>(type), static_cast<unsigned long long>(number),
+            filename.c_str());
       }
     }
   }
@@ -283,11 +419,12 @@ void DBImpl::RemoveObsoleteFiles() {
   // have unique names which will not collide with newly created files and
   // are therefore safe to delete while allowing other threads to proceed.
   mutex_.Unlock();
-  for (const std::string& filename : files_to_delete) {
-    env_->RemoveFile(dbname_ + "/" + filename);
+  for (const auto& item : files_to_delete) {
+    env_->RemoveFile(item.dir + "/" + item.filename);
   }
   mutex_.Lock();
 }
+
 
 Status DBImpl::Recover(VersionEdit* edit, bool* save_manifest) {
   mutex_.AssertHeld();
@@ -529,13 +666,32 @@ Status DBImpl::RecoverLogFile(uint64_t log_number, bool last_log,
   return status;
 }
 
+
 Status DBImpl::WriteLevel0Table(MemTable* mem, VersionEdit* edit,
                                 Version* base) {
   mutex_.AssertHeld();
   const uint64_t start_micros = env_->NowMicros();
+
   FileMetaData meta;
   meta.number = versions_->NewFileNumber();
   pending_outputs_.insert(meta.number);
+
+  // Stage 3: Multi-disk write path.
+  // Pick the primary table directory and (optionally) replica directories
+  // deterministically from the file number. This gives natural load spreading
+  // without adding extra metadata yet.
+  const std::vector<std::string> replica_dirs =
+      PickReplicaDirs(options_, dbname_, meta.number);
+  const std::string primary_dir =
+      replica_dirs.empty() ? dbname_ : replica_dirs[0];
+
+  if (options_.enable_multi_disk) {
+    Log(options_.info_log,
+        "[MultiDisk] L0 table #%llu placement: primary=%s replicas=[%s]",
+        (unsigned long long)meta.number, primary_dir.c_str(),
+        JoinDirsForLog(replica_dirs).c_str());
+  }
+
   Iterator* iter = mem->NewIterator();
   Log(options_.info_log, "Level-0 table #%llu: started",
       (unsigned long long)meta.number);
@@ -543,13 +699,60 @@ Status DBImpl::WriteLevel0Table(MemTable* mem, VersionEdit* edit,
   Status s;
   {
     mutex_.Unlock();
-    s = BuildTable(dbname_, env_, options_, table_cache_, iter, &meta);
+
+    // 1) Build the SST on the primary directory.
+    s = BuildTable(primary_dir, env_, options_, table_cache_, iter, &meta);
+
+    // 2) Replicate (copy) to additional directories BEFORE publishing the
+    //    VersionEdit. This is the "copy-then-publish" rule, giving atomic
+    //    visibility: either a table is fully replicated and becomes visible,
+    //    or it stays invisible.
+    if (s.ok() && meta.file_size > 0 && options_.enable_multi_disk &&
+        replica_dirs.size() > 1) {
+      const std::string src = TableFileName(primary_dir, meta.number);
+
+      std::vector<std::string> copied_dirs;
+      for (size_t i = 1; i < replica_dirs.size(); ++i) {
+        const std::string& dir = replica_dirs[i];
+        if (dir == primary_dir) continue;
+        const std::string dst = TableFileName(dir, meta.number);
+
+        Status cs = CopyFile(env_, src, dst);
+        if (!cs.ok()) {
+          s = cs;
+          break;
+        }
+        copied_dirs.push_back(dir);
+      }
+
+      if (!s.ok()) {
+        // Replication failed: best-effort cleanup. The file is not published,
+        // so it is safe to delete. (If deletion fails, future GC will clean.)
+        for (const std::string& dir : copied_dirs) {
+          env_->RemoveFile(TableFileName(dir, meta.number));
+          env_->RemoveFile(SSTTableFileName(dir, meta.number));
+        }
+        env_->RemoveFile(TableFileName(primary_dir, meta.number));
+        env_->RemoveFile(SSTTableFileName(primary_dir, meta.number));
+        table_cache_->Evict(meta.number);
+
+        Log(options_.info_log,
+            "[MultiDisk] L0 table #%llu replication failed: %s",
+            (unsigned long long)meta.number, s.ToString().c_str());
+      } else {
+        Log(options_.info_log,
+            "[MultiDisk] L0 table #%llu replicated to %zu dirs",
+            (unsigned long long)meta.number, copied_dirs.size() + 1);
+      }
+    }
+
     mutex_.Lock();
   }
 
   Log(options_.info_log, "Level-0 table #%llu: %lld bytes %s",
       (unsigned long long)meta.number, (unsigned long long)meta.file_size,
       s.ToString().c_str());
+
   delete iter;
   pending_outputs_.erase(meta.number);
 
@@ -572,6 +775,7 @@ Status DBImpl::WriteLevel0Table(MemTable* mem, VersionEdit* edit,
   stats_[level].Add(stats);
   return s;
 }
+
 
 void DBImpl::CompactMemTable() {
   mutex_.AssertHeld();
@@ -829,6 +1033,7 @@ void DBImpl::CleanupCompaction(CompactionState* compact) {
   delete compact;
 }
 
+
 Status DBImpl::OpenCompactionOutputFile(CompactionState* compact) {
   assert(compact != nullptr);
   assert(compact->builder == nullptr);
@@ -845,17 +1050,32 @@ Status DBImpl::OpenCompactionOutputFile(CompactionState* compact) {
     mutex_.Unlock();
   }
 
-  // Make the output file
-  std::string fname = TableFileName(dbname_, file_number);
+  // Stage 3: place compaction output SSTs under multi-disk data dirs.
+  const std::vector<std::string> replica_dirs =
+      PickReplicaDirs(options_, dbname_, file_number);
+  const std::string primary_dir =
+      replica_dirs.empty() ? dbname_ : replica_dirs[0];
+
+  // Make the output file on the primary directory.
+  std::string fname = TableFileName(primary_dir, file_number);
   Status s = env_->NewWritableFile(fname, &compact->outfile);
   if (s.ok()) {
     compact->builder = new TableBuilder(options_, compact->outfile);
   }
+
+  if (options_.enable_multi_disk) {
+    Log(options_.info_log,
+        "[MultiDisk] Compaction output #%llu placement: primary=%s replicas=[%s] (%s)",
+        (unsigned long long)file_number, primary_dir.c_str(),
+        JoinDirsForLog(replica_dirs).c_str(), s.ToString().c_str());
+  }
   return s;
 }
 
+
+
 Status DBImpl::FinishCompactionOutputFile(CompactionState* compact,
-                                          Iterator* input) {
+                                         Iterator* input) {
   assert(compact != nullptr);
   assert(compact->outfile != nullptr);
   assert(compact->builder != nullptr);
@@ -900,8 +1120,56 @@ Status DBImpl::FinishCompactionOutputFile(CompactionState* compact,
           (unsigned long long)current_bytes);
     }
   }
+
+  // Stage 3: replicate compaction outputs before publishing them to MANIFEST.
+  if (s.ok() && current_entries > 0 && options_.enable_multi_disk &&
+      options_.replication_factor > 1) {
+    const std::vector<std::string> replica_dirs =
+        PickReplicaDirs(options_, dbname_, output_number);
+    const std::string primary_dir =
+        replica_dirs.empty() ? dbname_ : replica_dirs[0];
+
+    if (replica_dirs.size() > 1) {
+      const std::string src = TableFileName(primary_dir, output_number);
+
+      std::vector<std::string> copied_dirs;
+      for (size_t i = 1; i < replica_dirs.size(); ++i) {
+        const std::string& dir = replica_dirs[i];
+        if (dir == primary_dir) continue;
+        const std::string dst = TableFileName(dir, output_number);
+
+        Status cs = CopyFile(env_, src, dst);
+        if (!cs.ok()) {
+          s = cs;
+          break;
+        }
+        copied_dirs.push_back(dir);
+      }
+
+      if (!s.ok()) {
+        // Replication failed: delete the (unpublished) output table(s).
+        for (const std::string& dir : copied_dirs) {
+          env_->RemoveFile(TableFileName(dir, output_number));
+          env_->RemoveFile(SSTTableFileName(dir, output_number));
+        }
+        env_->RemoveFile(TableFileName(primary_dir, output_number));
+        env_->RemoveFile(SSTTableFileName(primary_dir, output_number));
+        table_cache_->Evict(output_number);
+
+        Log(options_.info_log,
+            "[MultiDisk] Compaction output #%llu replication failed: %s",
+            (unsigned long long)output_number, s.ToString().c_str());
+      } else {
+        Log(options_.info_log,
+            "[MultiDisk] Compaction output #%llu replicated to %zu dirs",
+            (unsigned long long)output_number, copied_dirs.size() + 1);
+      }
+    }
+  }
+
   return s;
 }
+
 
 Status DBImpl::InstallCompactionResults(CompactionState* compact) {
   mutex_.AssertHeld();
