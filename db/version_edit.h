@@ -5,6 +5,8 @@
 #ifndef STORAGE_LEVELDB_DB_VERSION_EDIT_H_
 #define STORAGE_LEVELDB_DB_VERSION_EDIT_H_
 
+#include <cstdint>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -24,6 +26,10 @@ struct FileMetaData {
   uint64_t file_size;    // File size in bytes
   InternalKey smallest;  // Smallest internal key served by table
   InternalKey largest;   // Largest internal key served by table
+
+  // Multi-disk (Stage4): physical replicas for this logical SST.
+  // Each entry is a disk id (index into Options::data_dirs).
+  std::vector<uint32_t> replica_disks;
 };
 
 class VersionEdit {
@@ -70,6 +76,13 @@ class VersionEdit {
     new_files_.push_back(std::make_pair(level, f));
   }
 
+  // Multi-disk (Stage4): record which disks contain the physical
+  // replica copies of `file_number`.
+  void SetFileReplicas(uint64_t file_number,
+                       const std::vector<uint32_t>& replica_disks);
+  bool GetFileReplicas(uint64_t file_number,
+                       std::vector<uint32_t>* replica_disks) const;
+
   // Delete the specified "file" from the specified "level".
   void RemoveFile(int level, uint64_t file) {
     deleted_files_.insert(std::make_pair(level, file));
@@ -98,6 +111,10 @@ class VersionEdit {
 
   std::vector<std::pair<int, InternalKey>> compact_pointers_;
   DeletedFileSet deleted_files_;
+
+  // Multi-disk (Stage4): per-file replica disks. Keyed by file number.
+  std::map<uint64_t, std::vector<uint32_t>> file_replicas_;
+
   std::vector<std::pair<int, FileMetaData>> new_files_;
 };
 

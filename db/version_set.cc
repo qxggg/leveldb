@@ -351,9 +351,9 @@ Status Version::Get(const ReadOptions& options, const LookupKey& k,
       state->last_file_read = f;
       state->last_file_read_level = level;
 
-      state->s = state->vset->table_cache_->Get(*state->options, f->number,
-                                                f->file_size, state->ikey,
-                                                &state->saver, SaveValue);
+      state->s = state->vset->table_cache_->GetWithReplicas(
+          *state->options, f->number, f->file_size, state->ikey, &state->saver,
+          SaveValue, &f->replica_disks);
       if (!state->s.ok()) {
         state->found = true;
         return false;
@@ -646,6 +646,22 @@ class VersionSet::Builder {
       const int level = edit->new_files_[i].first;
       FileMetaData* f = new FileMetaData(edit->new_files_[i].second);
       f->refs = 1;
+
+// Multi-disk (Stage4): attach replica disks metadata if present.
+std::vector<uint32_t> replica_disks;
+if (edit->GetFileReplicas(f->number, &replica_disks)) {
+  f->replica_disks = replica_disks;
+  if (vset_->options_->enable_multi_disk && vset_->options_->info_log != nullptr) {
+    std::string r;
+    for (size_t ri = 0; ri < replica_disks.size(); ++ri) {
+      if (ri) r.append(",");
+      r.append(std::to_string(replica_disks[ri]));
+    }
+    Log(vset_->options_->info_log,
+        "[MultiDisk] MANIFEST apply replicas: file #%llu -> [%s]",
+        (unsigned long long)f->number, r.c_str());
+  }
+}
 
       // We arrange to automatically compact this file after
       // a certain number of seeks.  Let's assume:
@@ -1088,6 +1104,9 @@ Status VersionSet::WriteSnapshot(log::Writer* log) {
     for (size_t i = 0; i < files.size(); i++) {
       const FileMetaData* f = files[i];
       edit.AddFile(level, f->number, f->file_size, f->smallest, f->largest);
+      if (!f->replica_disks.empty()) {
+        edit.SetFileReplicas(f->number, f->replica_disks);
+      }
     }
   }
 

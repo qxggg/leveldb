@@ -7,8 +7,10 @@
 #ifndef STORAGE_LEVELDB_DB_TABLE_CACHE_H_
 #define STORAGE_LEVELDB_DB_TABLE_CACHE_H_
 
+#include <atomic>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "db/dbformat.h"
 #include "leveldb/cache.h"
@@ -38,22 +40,44 @@ class TableCache {
   Iterator* NewIterator(const ReadOptions& options, uint64_t file_number,
                         uint64_t file_size, Table** tableptr = nullptr);
 
+  // Multi-disk (Stage4): Like NewIterator(), but uses the provided
+  // replica disk list to choose which physical copy to open.
+  Iterator* NewIteratorWithReplicas(const ReadOptions& options,
+                                  uint64_t file_number, uint64_t file_size,
+                                  const std::vector<uint32_t>* replica_disks,
+                                  Table** tableptr = nullptr);
+
   // If a seek to internal key "k" in specified file finds an entry,
   // call (*handle_result)(arg, found_key, found_value).
   Status Get(const ReadOptions& options, uint64_t file_number,
              uint64_t file_size, const Slice& k, void* arg,
              void (*handle_result)(void*, const Slice&, const Slice&));
 
+  // Multi-disk (Stage4): Prefer opening the table from one of the
+  // specified replica disks (disk ids are indices into Options::data_dirs).
+  // When replica_disks is nullptr/empty, TableCache falls back to a
+  // deterministic placement-derived search order.
+  Status GetWithReplicas(const ReadOptions& options, uint64_t file_number,
+                        uint64_t file_size, const Slice& k, void* arg,
+                        void (*handle_result)(void*, const Slice&, const Slice&),
+                        const std::vector<uint32_t>* replica_disks);
+
   // Evict any entry for the specified file number
   void Evict(uint64_t file_number);
 
  private:
-  Status FindTable(uint64_t file_number, uint64_t file_size, Cache::Handle**);
+  Status FindTable(uint64_t file_number, uint64_t file_size,
+                   const std::vector<uint32_t>* replica_disks,
+                   Cache::Handle**);
+
 
   Env* const env_;
   const std::string dbname_;
   const Options& options_;
   Cache* cache_;
+
+  // Multi-disk (Stage4): in-flight point lookups per data dir.
+  std::vector<std::atomic<uint64_t>> read_inflight_;
 };
 
 }  // namespace leveldb

@@ -75,6 +75,30 @@ static std::vector<std::string> PickReplicaDirs(const Options& options,
   return dirs;
 }
 
+
+// Deterministically pick replica DISK IDs for a table file number.
+// Disk IDs are indices into Options::data_dirs.
+static std::vector<uint32_t> PickReplicaDisks(const Options& options,
+                                              uint64_t file_number) {
+  std::vector<uint32_t> disks;
+  if (!options.enable_multi_disk || options.data_dirs.empty()) {
+    return disks;
+  }
+
+  const size_t n = options.data_dirs.size();
+  const size_t start = static_cast<size_t>(file_number % n);
+  const size_t want = static_cast<size_t>(options.replication_factor);
+
+  disks.reserve(std::min(want, n));
+  for (size_t i = 0; i < n && disks.size() < want; ++i) {
+    const uint32_t d = static_cast<uint32_t>((start + i) % n);
+    if (std::find(disks.begin(), disks.end(), d) == disks.end()) {
+      disks.push_back(d);
+    }
+  }
+  return disks;
+}
+
 static std::string JoinDirsForLog(const std::vector<std::string>& dirs) {
   std::string out;
   for (size_t i = 0; i < dirs.size(); ++i) {
@@ -685,6 +709,9 @@ Status DBImpl::WriteLevel0Table(MemTable* mem, VersionEdit* edit,
   const std::string primary_dir =
       replica_dirs.empty() ? dbname_ : replica_dirs[0];
 
+  const std::vector<uint32_t> replica_disks =
+      PickReplicaDisks(options_, meta.number);
+
   if (options_.enable_multi_disk) {
     Log(options_.info_log,
         "[MultiDisk] L0 table #%llu placement: primary=%s replicas=[%s]",
@@ -765,7 +792,10 @@ Status DBImpl::WriteLevel0Table(MemTable* mem, VersionEdit* edit,
     if (base != nullptr) {
       level = base->PickLevelForMemTableOutput(min_user_key, max_user_key);
     }
-    edit->AddFile(level, meta.number, meta.file_size, meta.smallest,
+    if (options_.enable_multi_disk) {
+      edit->SetFileReplicas(meta.number, replica_disks);
+    }
+        edit->AddFile(level, meta.number, meta.file_size, meta.smallest,
                   meta.largest);
   }
 
@@ -1056,6 +1086,9 @@ Status DBImpl::OpenCompactionOutputFile(CompactionState* compact) {
   const std::string primary_dir =
       replica_dirs.empty() ? dbname_ : replica_dirs[0];
 
+  const std::vector<uint32_t> replica_disks =
+      PickReplicaDisks(options_, meta.number);
+
   // Make the output file on the primary directory.
   std::string fname = TableFileName(primary_dir, file_number);
   Status s = env_->NewWritableFile(fname, &compact->outfile);
@@ -1185,6 +1218,10 @@ Status DBImpl::InstallCompactionResults(CompactionState* compact) {
     const CompactionState::Output& out = compact->outputs[i];
     compact->compaction->edit()->AddFile(level + 1, out.number, out.file_size,
                                          out.smallest, out.largest);
+    if (options_.enable_multi_disk) {
+      compact->compaction->edit()->SetFileReplicas(
+          out.number, PickReplicaDisks(options_, out.number));
+    }
   }
   return versions_->LogAndApply(compact->compaction->edit(), &mutex_);
 }

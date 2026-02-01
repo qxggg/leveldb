@@ -20,7 +20,9 @@ enum Tag {
   kDeletedFile = 6,
   kNewFile = 7,
   // 8 was used for large value refs
-  kPrevLogNumber = 9
+  kPrevLogNumber = 9,
+  // Multi-disk (Stage4): per-file replica disks
+  kFileReplicas = 10
 };
 
 void VersionEdit::Clear() {
@@ -36,7 +38,22 @@ void VersionEdit::Clear() {
   has_last_sequence_ = false;
   compact_pointers_.clear();
   deleted_files_.clear();
+  file_replicas_.clear();
   new_files_.clear();
+}
+
+
+void VersionEdit::SetFileReplicas(
+    uint64_t file_number, const std::vector<uint32_t>& replica_disks) {
+  file_replicas_[file_number] = replica_disks;
+}
+
+bool VersionEdit::GetFileReplicas(uint64_t file_number,
+                                  std::vector<uint32_t>* replica_disks) const {
+  auto it = file_replicas_.find(file_number);
+  if (it == file_replicas_.end()) return false;
+  if (replica_disks != nullptr) *replica_disks = it->second;
+  return true;
 }
 
 void VersionEdit::EncodeTo(std::string* dst) const {
@@ -82,6 +99,17 @@ void VersionEdit::EncodeTo(std::string* dst) const {
     PutLengthPrefixedSlice(dst, f.smallest.Encode());
     PutLengthPrefixedSlice(dst, f.largest.Encode());
   }
+
+// Multi-disk (Stage4): file -> replica disks mapping
+for (const auto& kv : file_replicas_) {
+  PutVarint32(dst, kFileReplicas);
+  PutVarint64(dst, kv.first);  // file number
+  PutVarint32(dst, static_cast<uint32_t>(kv.second.size()));
+  for (uint32_t d : kv.second) {
+    PutVarint32(dst, d);
+  }
+}
+
 }
 
 static bool GetInternalKey(Slice* input, InternalKey* dst) {
@@ -186,7 +214,31 @@ Status VersionEdit::DecodeFrom(const Slice& src) {
         }
         break;
 
-      default:
+      
+
+case kFileReplicas: {
+  uint64_t file_no = 0;
+  uint32_t nrep = 0;
+  if (GetVarint64(&input, &file_no) && GetVarint32(&input, &nrep)) {
+    std::vector<uint32_t> disks;
+    disks.reserve(nrep);
+    for (uint32_t i = 0; i < nrep; ++i) {
+      uint32_t d = 0;
+      if (!GetVarint32(&input, &d)) {
+        msg = "file replicas";
+        break;
+      }
+      disks.push_back(d);
+    }
+    if (msg == nullptr) {
+      file_replicas_[file_no] = disks;
+    }
+  } else {
+    msg = "file replicas";
+  }
+  break;
+}
+default:
         msg = "unknown tag";
         break;
     }
