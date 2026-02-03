@@ -355,6 +355,12 @@ LEVELDB_BUILD_TESTS:BOOL=ON
 //Install LevelDB's header and library
 LEVELDB_INSTALL:BOOL=ON
 
+//No help, variable specified on the command line.
+Python3_EXECUTABLE:UNINITIALIZED=/Users/xingeqi/CLionProjects/leveldb/venv/bin/python
+
+//No help, variable specified on the command line.
+Python_EXECUTABLE:UNINITIALIZED=/Users/xingeqi/CLionProjects/leveldb/venv/bin/python
+
 //Value Computed by CMake
 benchmark_BINARY_DIR:STATIC=/Users/xingeqi/CLionProjects/leveldb/cmake-build-debug/third_party/benchmark
 
@@ -621,7 +627,7 @@ COMPILE_HAVE_THREAD_SAFETY_ATTRIBUTES:INTERNAL=TRUE
 //Details about finding Git
 FIND_PACKAGE_MESSAGE_DETAILS_Git:INTERNAL=[/usr/bin/git][v2.39.5 (Apple Git-154)()]
 //Details about finding Python
-FIND_PACKAGE_MESSAGE_DETAILS_Python:INTERNAL=[/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/python3.13][cfound components: Interpreter ][v3.13.5()]
+FIND_PACKAGE_MESSAGE_DETAILS_Python:INTERNAL=[/Users/xingeqi/CLionProjects/leveldb/venv/bin/python][cfound components: Interpreter ][v3.9.6()]
 //Details about finding Threads
 FIND_PACKAGE_MESSAGE_DETAILS_Threads:INTERNAL=[TRUE][v()]
 //ADVANCED property for variable: GIT_EXECUTABLE
@@ -702,11 +708,10 @@ _GNUInstallDirs_LAST_CMAKE_INSTALL_PREFIX:INTERNAL=/usr/local
 _Python_Compiler_REASON_FAILURE:INTERNAL=
 //Development reason failure
 _Python_Development_REASON_FAILURE:INTERNAL=
-//Path to a program.
-_Python_EXECUTABLE:INTERNAL=/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/python3.13
+_Python_EXECUTABLE:INTERNAL=/Users/xingeqi/CLionProjects/leveldb/venv/bin/python
 //Python Properties
-_Python_INTERPRETER_PROPERTIES:INTERNAL=Python;3;13;5;64;32;;cpython-313-darwin;abi3;/opt/homebrew/opt/python@3.13/Frameworks/Python.framework/Versions/3.13/lib/python3.13;/opt/homebrew/opt/python@3.13/Frameworks/Python.framework/Versions/3.13/lib/python3.13;/opt/homebrew/lib/python3.13/site-packages;/opt/homebrew/lib/python3.13/site-packages
-_Python_INTERPRETER_SIGNATURE:INTERNAL=7a1f714cc7198cb3c0d06752fabdd0bf
+_Python_INTERPRETER_PROPERTIES:INTERNAL=Python;3;9;6;64;32;;cpython-39-darwin;abi3;/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9;/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9;/Users/xingeqi/CLionProjects/leveldb/venv/lib/python3.9/site-packages;/Users/xingeqi/CLionProjects/leveldb/venv/lib/python3.9/site-packages
+_Python_INTERPRETER_SIGNATURE:INTERNAL=b55ad40c070bfc8cc739b129fc86ff0f
 //NumPy reason failure
 _Python_NumPy_REASON_FAILURE:INTERNAL=
 cmake_package_name:INTERNAL=GTest
