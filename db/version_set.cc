@@ -157,9 +157,11 @@ bool SomeFileOverlapsRange(const InternalKeyComparator& icmp,
 
 // An internal iterator.  For a given version/level pair, yields
 // information about the files in the level.  For a given entry, key()
-// is the largest key that occurs in the file, and value() is an
-// 16-byte value containing the file number and file size, both
-// encoded using EncodeFixed64.
+// is the largest key that occurs in the file, and value() contains:
+//   [ file_number:8 ][ file_size:8 ][ replica_count:4 ][ replica_disk_id:4 ]...
+// This stays in-memory only and lets the read/compaction iterator fast-path
+// directly to the known replica set instead of rediscovering candidate disks
+// on every SST open.
 class Version::LevelFileNumIterator : public Iterator {
  public:
   LevelFileNumIterator(const InternalKeyComparator& icmp,
@@ -192,31 +194,64 @@ class Version::LevelFileNumIterator : public Iterator {
   }
   Slice value() const override {
     assert(Valid());
-    EncodeFixed64(value_buf_, (*flist_)[index_]->number);
-    EncodeFixed64(value_buf_ + 8, (*flist_)[index_]->file_size);
-    return Slice(value_buf_, sizeof(value_buf_));
+    const FileMetaData* f = (*flist_)[index_];
+    EncodeFixed64(value_buf_, f->number);
+    EncodeFixed64(value_buf_ + 8, f->file_size);
+
+    const size_t replica_count =
+        std::min<size_t>(f->replica_disks.size(), kMaxInlineReplicas);
+    EncodeFixed32(value_buf_ + 16, static_cast<uint32_t>(replica_count));
+    for (size_t i = 0; i < replica_count; ++i) {
+      EncodeFixed32(value_buf_ + 20 + (i * 4), f->replica_disks[i]);
+    }
+    return Slice(value_buf_, 20 + replica_count * 4);
   }
   Status status() const override { return Status::OK(); }
 
  private:
+  static constexpr size_t kMaxInlineReplicas = 8;
+
   const InternalKeyComparator icmp_;
   const std::vector<FileMetaData*>* const flist_;
   uint32_t index_;
 
-  // Backing store for value().  Holds the file number and size.
-  mutable char value_buf_[16];
+  // Backing store for value(). Holds the file number, file size and up to
+  // kMaxInlineReplicas replica disk ids.
+  mutable char value_buf_[20 + (kMaxInlineReplicas * 4)];
 };
 
 static Iterator* GetFileIterator(void* arg, const ReadOptions& options,
                                  const Slice& file_value) {
   TableCache* cache = reinterpret_cast<TableCache*>(arg);
-  if (file_value.size() != 16) {
+  if (file_value.size() != 16 &&
+      (file_value.size() < 20 || ((file_value.size() - 20) % 4) != 0)) {
     return NewErrorIterator(
         Status::Corruption("FileReader invoked with unexpected value"));
-  } else {
-    return cache->NewIterator(options, DecodeFixed64(file_value.data()),
-                              DecodeFixed64(file_value.data() + 8));
   }
+
+  const uint64_t file_number = DecodeFixed64(file_value.data());
+  const uint64_t file_size = DecodeFixed64(file_value.data() + 8);
+  if (file_value.size() == 16) {
+    return cache->NewIterator(options, file_number, file_size);
+  }
+
+  const uint32_t replica_count = DecodeFixed32(file_value.data() + 16);
+  const size_t encoded_replica_count = (file_value.size() - 20) / 4;
+  if (replica_count > encoded_replica_count) {
+    return NewErrorIterator(
+        Status::Corruption("FileReader invoked with truncated replica list"));
+  }
+
+  std::vector<uint32_t> replica_disks;
+  replica_disks.reserve(replica_count);
+  for (uint32_t i = 0; i < replica_count; ++i) {
+    replica_disks.push_back(DecodeFixed32(file_value.data() + 20 + (i * 4)));
+  }
+  if (replica_disks.empty()) {
+    return cache->NewIterator(options, file_number, file_size);
+  }
+  return cache->NewIteratorWithReplicas(options, file_number, file_size,
+                                        &replica_disks, nullptr);
 }
 
 Iterator* Version::NewConcatenatingIterator(const ReadOptions& options,
@@ -230,8 +265,9 @@ void Version::AddIterators(const ReadOptions& options,
                            std::vector<Iterator*>* iters) {
   // Merge all level zero files together since they may overlap
   for (size_t i = 0; i < files_[0].size(); i++) {
-    iters->push_back(vset_->table_cache_->NewIterator(
-        options, files_[0][i]->number, files_[0][i]->file_size));
+    iters->push_back(vset_->table_cache_->NewIteratorWithReplicas(
+        options, files_[0][i]->number, files_[0][i]->file_size,
+        &files_[0][i]->replica_disks, nullptr));
   }
 
   // For levels > 0, we can use a concatenating iterator that sequentially
@@ -1153,8 +1189,9 @@ uint64_t VersionSet::ApproximateOffsetOf(Version* v, const InternalKey& ikey) {
         // "ikey" falls in the range for this table.  Add the
         // approximate offset of "ikey" within the table.
         Table* tableptr;
-        Iterator* iter = table_cache_->NewIterator(
-            ReadOptions(), files[i]->number, files[i]->file_size, &tableptr);
+        Iterator* iter = table_cache_->NewIteratorWithReplicas(
+            ReadOptions(), files[i]->number, files[i]->file_size,
+            &files[i]->replica_disks, &tableptr);
         if (tableptr != nullptr) {
           result += tableptr->ApproximateOffsetOf(ikey.Encode());
         }
@@ -1251,8 +1288,9 @@ Iterator* VersionSet::MakeInputIterator(Compaction* c) {
       if (c->level() + which == 0) {
         const std::vector<FileMetaData*>& files = c->inputs_[which];
         for (size_t i = 0; i < files.size(); i++) {
-          list[num++] = table_cache_->NewIterator(options, files[i]->number,
-                                                  files[i]->file_size);
+          list[num++] = table_cache_->NewIteratorWithReplicas(
+              options, files[i]->number, files[i]->file_size,
+              &files[i]->replica_disks, nullptr);
         }
       } else {
         // Create concatenating iterator for the files from this level

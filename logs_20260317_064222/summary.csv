@@ -1,0 +1,7 @@
+config,tag,benchmark,mode,threads,micros_per_op,ops_per_sec,mb_per_sec,median_us,p95_ub_us,p99_ub_us
+md_rf1,md_rf1_01_fillseq,fillseq,na,1,6.057,165098.2,163.7,,,
+md_rf1,md_rf1_06_readseq_cold,readseq,冷缓存,1,2.883,346860.9,344.0,0.7,8,16
+md_rf2,md_rf2_01_fillseq,fillseq,na,1,9.873,101286.3,100.5,,,
+md_rf2,md_rf2_06_readseq_cold,readseq,冷缓存,1,2.993,334112.9,331.4,0.7,7,14
+raid0,raid0_01_fillseq,fillseq,na,1,4.842,206526.2,204.8,,,
+raid0,raid0_06_readseq_cold,readseq,冷缓存,1,0.912,1096491.2,1088.0,0.7,5,8

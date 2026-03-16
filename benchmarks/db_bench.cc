@@ -36,6 +36,7 @@
 //      deleteseq     -- delete N keys in sequential order
 //      deleterandom  -- delete N keys in random order
 //      readseq       -- read N times sequentially
+//      readseqshard  -- range-partitioned sequential scan across threads
 //      readreverse   -- read N times in reverse order
 //      readrandom    -- read N times in random order
 //      readmissing   -- read N missing keys in random order
@@ -466,8 +467,7 @@ class Benchmark {
     std::vector<std::string> out;
     if (dirs == nullptr) return out;
     std::string s(dirs);
-    // Defensive handling: some flag parsers may pass the value as "=...".
-    if (!s.empty() && s[0] == "="[0]) s.erase(0, 1);
+    if (!s.empty() && s[0] == '=') s.erase(0, 1);
     size_t i = 0;
     while (i <= s.size()) {
       size_t j = s.find(',', i);
@@ -672,6 +672,8 @@ class Benchmark {
         method = &Benchmark::WriteRandom;
       } else if (name == Slice("readseq")) {
         method = &Benchmark::ReadSequential;
+      } else if (name == Slice("readseqshard")) {
+        method = &Benchmark::ReadSequentialShard;
       } else if (name == Slice("readreverse")) {
         method = &Benchmark::ReadReverse;
       } else if (name == Slice("readrandom")) {
@@ -940,7 +942,9 @@ class Benchmark {
   }
 
   void ReadSequential(ThreadState* thread) {
-    Iterator* iter = db_->NewIterator(ReadOptions());
+    ReadOptions options;
+    options.fill_cache = false;
+    Iterator* iter = db_->NewIterator(options);
     int i = 0;
     int64_t bytes = 0;
     for (iter->SeekToFirst(); i < reads_ && iter->Valid(); iter->Next()) {
@@ -952,8 +956,46 @@ class Benchmark {
     thread->stats.AddBytes(bytes);
   }
 
+  void ReadSequentialShard(ThreadState* thread) {
+    const int total_threads =
+        (thread->shared != nullptr && thread->shared->total > 0)
+            ? thread->shared->total
+            : 1;
+    const int64_t start_index =
+        (static_cast<int64_t>(num_) * thread->tid) / total_threads;
+    const int64_t limit_index =
+        (static_cast<int64_t>(num_) * (thread->tid + 1)) / total_threads;
+    const int64_t shard_reads =
+        (static_cast<int64_t>(reads_) * (thread->tid + 1)) / total_threads -
+        (static_cast<int64_t>(reads_) * thread->tid) / total_threads;
+
+    ReadOptions options;
+    options.fill_cache = false;
+    Iterator* iter = db_->NewIterator(options);
+    KeyBuffer start_key;
+    start_key.Set(static_cast<int>(start_index));
+    KeyBuffer limit_key;
+    limit_key.Set(static_cast<int>(limit_index));
+
+    int64_t done = 0;
+    int64_t bytes = 0;
+    for (iter->Seek(start_key.slice()); done < shard_reads && iter->Valid();
+         iter->Next()) {
+      if (limit_index < num_ && iter->key().compare(limit_key.slice()) >= 0) {
+        break;
+      }
+      bytes += iter->key().size() + iter->value().size();
+      thread->stats.FinishedSingleOp();
+      ++done;
+    }
+    delete iter;
+    thread->stats.AddBytes(bytes);
+  }
+
   void ReadReverse(ThreadState* thread) {
-    Iterator* iter = db_->NewIterator(ReadOptions());
+    ReadOptions options;
+    options.fill_cache = false;
+    Iterator* iter = db_->NewIterator(options);
     int i = 0;
     int64_t bytes = 0;
     for (iter->SeekToLast(); i < reads_ && iter->Valid(); iter->Prev()) {
@@ -1193,9 +1235,7 @@ int main(int argc, char** argv) {
                (n == 0 || n == 1)) {
       FLAGS_enable_multi_disk = n;
     } else if (strcmp(argv[i], "--enable_multi_disk") == 0) {
-      // Also accept: --enable_multi_disk  and  --enable_multi_disk 0/1
-      if (i + 1 < argc &&
-          sscanf(argv[i + 1], "%d%c", &n, &junk) == 1 &&
+      if (i + 1 < argc && sscanf(argv[i + 1], "%d%c", &n, &junk) == 1 &&
           (n == 0 || n == 1)) {
         FLAGS_enable_multi_disk = n;
         ++i;
@@ -1221,8 +1261,7 @@ int main(int argc, char** argv) {
     } else if (sscanf(argv[i], "--replication_factor=%d%c", &n, &junk) == 1) {
       FLAGS_replication_factor = n;
     } else if (strcmp(argv[i], "--replication_factor") == 0) {
-      if (i + 1 >= argc ||
-          sscanf(argv[i + 1], "%d%c", &n, &junk) != 1) {
+      if (i + 1 >= argc || sscanf(argv[i + 1], "%d%c", &n, &junk) != 1) {
         std::fprintf(stderr,
                      "[MultiDisk] --replication_factor requires an integer\n");
         std::exit(1);

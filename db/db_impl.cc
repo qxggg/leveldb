@@ -126,7 +126,7 @@ static Status CopyFile(Env* env, const std::string& src, const std::string& dst)
     return s;
   }
 
-  constexpr size_t kBufSize = 1024 * 1024;  // 1MB
+  constexpr size_t kBufSize = 8 * 1024 * 1024;  // 8MB
   std::string scratch;
   scratch.resize(kBufSize);
   Slice fragment;
@@ -151,6 +151,174 @@ static Status CopyFile(Env* env, const std::string& src, const std::string& dst)
   return s;
 }
 
+class MultiReplicaWritableFile : public WritableFile {
+ public:
+  struct Target {
+    std::string path;
+    WritableFile* file = nullptr;
+  };
+
+  explicit MultiReplicaWritableFile(std::vector<Target>* targets) {
+    targets_.swap(*targets);
+  }
+
+  ~MultiReplicaWritableFile() override {
+    for (auto& target : targets_) {
+      delete target.file;
+    }
+  }
+
+  Status Append(const Slice& data) override {
+    Status first;
+    for (auto& target : targets_) {
+      Status s = target.file->Append(data);
+      if (!s.ok() && first.ok()) first = s;
+    }
+    return first;
+  }
+
+  Status Close() override {
+    Status first;
+    for (auto& target : targets_) {
+      Status s = target.file->Close();
+      if (!s.ok() && first.ok()) first = s;
+    }
+    return first;
+  }
+
+  Status Flush() override {
+    Status first;
+    for (auto& target : targets_) {
+      Status s = target.file->Flush();
+      if (!s.ok() && first.ok()) first = s;
+    }
+    return first;
+  }
+
+  Status Sync() override {
+    Status first;
+    for (auto& target : targets_) {
+      Status s = target.file->Sync();
+      if (!s.ok() && first.ok()) first = s;
+    }
+    return first;
+  }
+
+ private:
+  std::vector<Target> targets_;
+};
+
+static void RemoveReplicaTableFiles(Env* env,
+                                    const std::vector<std::string>& replica_dirs,
+                                    uint64_t file_number) {
+  for (const std::string& dir : replica_dirs) {
+    env->RemoveFile(TableFileName(dir, file_number));
+    env->RemoveFile(SSTTableFileName(dir, file_number));
+  }
+}
+
+static Status NewReplicaWritableFile(Env* env,
+                                     const std::vector<std::string>& replica_dirs,
+                                     uint64_t file_number,
+                                     WritableFile** file,
+                                     std::vector<std::string>* table_paths) {
+  assert(file != nullptr);
+  assert(table_paths != nullptr);
+  *file = nullptr;
+  table_paths->clear();
+
+  std::vector<MultiReplicaWritableFile::Target> targets;
+  targets.reserve(replica_dirs.size());
+  table_paths->reserve(replica_dirs.size());
+
+  for (const std::string& dir : replica_dirs) {
+    const std::string path = TableFileName(dir, file_number);
+    env->RemoveFile(path);
+    env->RemoveFile(SSTTableFileName(dir, file_number));
+
+    WritableFile* target = nullptr;
+    Status s = env->NewWritableFile(path, &target);
+    if (!s.ok()) {
+      if (target != nullptr) {
+        delete target;
+      }
+      for (auto& opened : targets) {
+        opened.file->Close();
+        delete opened.file;
+        env->RemoveFile(opened.path);
+      }
+      for (const std::string& opened_path : *table_paths) {
+        env->RemoveFile(opened_path);
+      }
+      table_paths->clear();
+      return s;
+    }
+
+    targets.push_back(MultiReplicaWritableFile::Target{path, target});
+    table_paths->push_back(path);
+  }
+
+  *file = new MultiReplicaWritableFile(&targets);
+  return Status::OK();
+}
+
+static Status BuildTableWithReplicas(const std::vector<std::string>& replica_dirs,
+                                     Env* env, const Options& options,
+                                     TableCache* table_cache, Iterator* iter,
+                                     FileMetaData* meta) {
+  meta->file_size = 0;
+  iter->SeekToFirst();
+
+  Status s = iter->status();
+  if (!s.ok()) {
+    return s;
+  }
+  if (!iter->Valid()) {
+    return Status::OK();
+  }
+
+  WritableFile* file = nullptr;
+  std::vector<std::string> table_paths;
+  s = NewReplicaWritableFile(env, replica_dirs, meta->number, &file, &table_paths);
+  if (!s.ok()) {
+    return s;
+  }
+
+  TableBuilder* builder = new TableBuilder(options, file);
+  meta->smallest.DecodeFrom(iter->key());
+  for (; iter->Valid(); iter->Next()) {
+    const Slice key = iter->key();
+    meta->largest.DecodeFrom(key);
+    builder->Add(key, iter->value());
+  }
+
+  if (s.ok()) s = iter->status();
+  if (s.ok()) {
+    s = builder->Finish();
+  } else {
+    builder->Abandon();
+  }
+  meta->file_size = builder->FileSize();
+  delete builder;
+
+  if (s.ok()) s = file->Sync();
+  if (s.ok()) s = file->Close();
+  delete file;
+
+  if (s.ok() && meta->file_size > 0) {
+    Iterator* it = table_cache->NewIterator(ReadOptions(), meta->number,
+                                            meta->file_size);
+    s = it->status();
+    delete it;
+  }
+
+  if (!s.ok() || meta->file_size == 0) {
+    RemoveReplicaTableFiles(env, replica_dirs, meta->number);
+    meta->file_size = 0;
+  }
+  return s;
+}
+
 }  // namespace
 
 // Information kept for every waiting writer
@@ -171,6 +339,7 @@ struct DBImpl::CompactionState {
     uint64_t number;
     uint64_t file_size;
     InternalKey smallest, largest;
+    bool replicas_built = false;
   };
 
   Output* current_output() { return &outputs[outputs.size() - 1]; }
@@ -727,15 +896,29 @@ Status DBImpl::WriteLevel0Table(MemTable* mem, VersionEdit* edit,
   {
     mutex_.Unlock();
 
-    // 1) Build the SST on the primary directory.
-    s = BuildTable(primary_dir, env_, options_, table_cache_, iter, &meta);
+    const bool build_all_replicas =
+        options_.enable_multi_disk && replica_dirs.size() > 1;
 
-    // 2) Replicate (copy) to additional directories BEFORE publishing the
-    //    VersionEdit. This is the "copy-then-publish" rule, giving atomic
-    //    visibility: either a table is fully replicated and becomes visible,
-    //    or it stays invisible.
+    // 1) Build the SST. When RF > 1, stream the exact same bytes to all
+    //    replicas in one pass, which avoids a second full-file read of the
+    //    primary SST and reduces write amplification on the source disk.
+    if (build_all_replicas) {
+      s = BuildTableWithReplicas(replica_dirs, env_, options_, table_cache_,
+                                 iter, &meta);
+      if (s.ok() && meta.file_size > 0) {
+        Log(options_.info_log,
+            "[MultiDisk] L0 table #%llu built to %zu dirs in one pass",
+            (unsigned long long)meta.number, replica_dirs.size());
+      }
+    } else {
+      s = BuildTable(primary_dir, env_, options_, table_cache_, iter, &meta);
+    }
+
+    // 2) Legacy copy path for single-dir builds. This remains as a fallback for
+    //    non-multi-disk mode and for future compatibility if replica creation is
+    //    intentionally disabled at build time.
     if (s.ok() && meta.file_size > 0 && options_.enable_multi_disk &&
-        replica_dirs.size() > 1) {
+        replica_dirs.size() > 1 && !build_all_replicas) {
       const std::string src = TableFileName(primary_dir, meta.number);
 
       std::vector<std::string> copied_dirs;
@@ -1076,6 +1259,7 @@ Status DBImpl::OpenCompactionOutputFile(CompactionState* compact) {
     out.number = file_number;
     out.smallest.Clear();
     out.largest.Clear();
+    out.replicas_built = false;
     compact->outputs.push_back(out);
     mutex_.Unlock();
   }
@@ -1086,9 +1270,19 @@ Status DBImpl::OpenCompactionOutputFile(CompactionState* compact) {
   const std::string primary_dir =
       replica_dirs.empty() ? dbname_ : replica_dirs[0];
 
-  // Make the output file on the primary directory.
+  // Make the output file on the selected directory set.
   std::string fname = TableFileName(primary_dir, file_number);
-  Status s = env_->NewWritableFile(fname, &compact->outfile);
+  Status s;
+  if (options_.enable_multi_disk && replica_dirs.size() > 1) {
+    std::vector<std::string> table_paths;
+    s = NewReplicaWritableFile(env_, replica_dirs, file_number, &compact->outfile,
+                               &table_paths);
+    if (s.ok()) {
+      compact->current_output()->replicas_built = true;
+    }
+  } else {
+    s = env_->NewWritableFile(fname, &compact->outfile);
+  }
   if (s.ok()) {
     compact->builder = new TableBuilder(options_, compact->outfile);
   }
@@ -1152,8 +1346,11 @@ Status DBImpl::FinishCompactionOutputFile(CompactionState* compact,
   }
 
   // Stage 3: replicate compaction outputs before publishing them to MANIFEST.
+  // When the file was already streamed to every replica by OpenCompactionOutputFile,
+  // skip the legacy copy pass.
   if (s.ok() && current_entries > 0 && options_.enable_multi_disk &&
-      options_.replication_factor > 1) {
+      options_.replication_factor > 1 &&
+      !compact->current_output()->replicas_built) {
     const std::vector<std::string> replica_dirs =
         PickReplicaDirs(options_, dbname_, output_number);
     const std::string primary_dir =

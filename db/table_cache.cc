@@ -33,10 +33,20 @@ static void DeleteEntry(const Slice& /*key*/, void* value) {
   delete tf;
 }
 
-static void UnrefEntry(void* arg1, void* arg2) {
-  Cache* cache = reinterpret_cast<Cache*>(arg1);
-  Cache::Handle* h = reinterpret_cast<Cache::Handle*>(arg2);
-  cache->Release(h);
+struct IteratorCleanupState {
+  Cache* cache = nullptr;
+  Cache::Handle* handle = nullptr;
+  std::atomic<uint64_t>* inflight = nullptr;
+};
+
+static void CleanupIteratorHandle(void* arg1, void* /*arg2*/) {
+  IteratorCleanupState* state =
+      reinterpret_cast<IteratorCleanupState*>(arg1);
+  if (state->inflight != nullptr) {
+    state->inflight->fetch_sub(1, std::memory_order_relaxed);
+  }
+  state->cache->Release(state->handle);
+  delete state;
 }
 
 static inline void EncodeCacheKey(char* dst12, uint64_t file_number,
@@ -53,7 +63,8 @@ TableCache::TableCache(const std::string& dbname, const Options& options,
       dbname_(dbname),
       options_(options),
       cache_(NewLRUCache(entries)),
-      read_inflight_(options.data_dirs.size()) {
+      read_inflight_(options.data_dirs.size()),
+      open_ticket_(0) {
   for (auto& a : read_inflight_) {
     a.store(0, std::memory_order_relaxed);
   }
@@ -85,7 +96,10 @@ Status TableCache::FindTable(uint64_t file_number, uint64_t file_size,
   const size_t want = (md_enabled ? static_cast<size_t>(options_.replication_factor) : 0);
 
   if (md_enabled) {
-    if (replica_disks != nullptr && !replica_disks->empty()) {
+    const bool have_explicit_replicas =
+        (replica_disks != nullptr && !replica_disks->empty());
+
+    if (have_explicit_replicas) {
       for (uint32_t d : *replica_disks) {
         if (d < n) push_unique(d);
       }
@@ -93,28 +107,42 @@ Status TableCache::FindTable(uint64_t file_number, uint64_t file_size,
       for (size_t i = 0; i < n && candidates.size() < std::min(want, n); ++i) {
         push_unique(static_cast<uint32_t>((start + i) % n));
       }
+
+      // Backward-compatible fallback when we do not have manifest-provided
+      // replica metadata yet: scan all data dirs in a deterministic order.
+      for (size_t i = 0; i < n; ++i) {
+        push_unique(static_cast<uint32_t>((start + i) % n));
+      }
     }
 
-    // Load-aware order among the current candidate set.
-    if (!candidates.empty() && !read_inflight_.empty()) {
-      std::sort(candidates.begin(), candidates.end(),
-                [&](uint32_t a, uint32_t b) {
-                  uint64_t la =
-                      (a < read_inflight_.size())
-                          ? read_inflight_[a].load(std::memory_order_relaxed)
-                          : 0;
-                  uint64_t lb =
-                      (b < read_inflight_.size())
-                          ? read_inflight_[b].load(std::memory_order_relaxed)
-                          : 0;
-                  if (la != lb) return la < lb;
-                  return a < b;
-                });
+    // Load-aware order among the current candidate set. For equal-load
+    // replicas, rotate the candidate order so concurrent scans do not keep
+    // drifting to the lowest-numbered disk.
+    if (candidates.size() > 1) {
+      const size_t rot = static_cast<size_t>(
+          (file_number + open_ticket_.fetch_add(1, std::memory_order_relaxed)) %
+          candidates.size());
+      if (rot != 0) {
+        std::rotate(candidates.begin(), candidates.begin() + rot,
+                    candidates.end());
+      }
     }
-
-    // Fallback scan: all disks in round-robin order.
-    for (size_t i = 0; i < n; ++i) {
-      push_unique(static_cast<uint32_t>((start + i) % n));
+    if (candidates.size() > 1 && !read_inflight_.empty()) {
+      std::stable_sort(candidates.begin(), candidates.end(),
+                       [&](uint32_t a, uint32_t b) {
+                         const uint64_t la =
+                             (a < read_inflight_.size())
+                                 ? read_inflight_[a].load(
+                                       std::memory_order_relaxed)
+                                 : 0;
+                         const uint64_t lb =
+                             (b < read_inflight_.size())
+                                 ? read_inflight_[b].load(
+                                       std::memory_order_relaxed)
+                                 : 0;
+                         if (la != lb) return la < lb;
+                         return false;
+                       });
     }
   }
 
@@ -173,18 +201,6 @@ Status TableCache::FindTable(uint64_t file_number, uint64_t file_size,
 
       *handle = cache_->Insert(key, tf, 1, &DeleteEntry);
 
-      if (options_.enable_multi_disk && options_.info_log != nullptr) {
-        if (disk_id == kMetaDiskId) {
-          Log(options_.info_log,
-              "[MultiDisk] Open SST #%llu from META dir (%s)",
-              (unsigned long long)file_number, fname.c_str());
-        } else {
-          Log(options_.info_log,
-              "[MultiDisk] Open SST #%llu from disk=%u (%s)",
-              (unsigned long long)file_number, disk_id, fname.c_str());
-        }
-      }
-
       return s;
     }
 
@@ -217,9 +233,21 @@ Iterator* TableCache::NewIteratorWithReplicas(
     return NewErrorIterator(s);
   }
 
-  Table* table = reinterpret_cast<TableAndFile*>(cache_->Value(handle))->table;
+  TableAndFile* tf = reinterpret_cast<TableAndFile*>(cache_->Value(handle));
+  Table* table = tf->table;
+
+  std::atomic<uint64_t>* inflight = nullptr;
+  if (tf->disk_id != kMetaDiskId && tf->disk_id < read_inflight_.size()) {
+    inflight = &read_inflight_[tf->disk_id];
+    inflight->fetch_add(1, std::memory_order_relaxed);
+  }
+
   Iterator* result = table->NewIterator(options);
-  result->RegisterCleanup(&UnrefEntry, cache_, handle);
+  IteratorCleanupState* cleanup = new IteratorCleanupState;
+  cleanup->cache = cache_;
+  cleanup->handle = handle;
+  cleanup->inflight = inflight;
+  result->RegisterCleanup(&CleanupIteratorHandle, cleanup, nullptr);
   if (tableptr != nullptr) {
     *tableptr = table;
   }

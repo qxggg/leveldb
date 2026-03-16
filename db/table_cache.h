@@ -76,8 +76,13 @@ class TableCache {
   const Options& options_;
   Cache* cache_;
 
-  // Multi-disk (Stage4): in-flight point lookups per data dir.
+  // Multi-disk (Stage4): in-flight point lookups and long-lived iterators
+  // per data dir. This lets concurrent scans bias toward less-loaded
+  // replicas.
   std::vector<std::atomic<uint64_t>> read_inflight_;
+
+  // Rotating tie-breaker for choosing among equally loaded replicas.
+  std::atomic<uint64_t> open_ticket_;
 };
 
 }  // namespace leveldb

@@ -1,0 +1,73 @@
+LevelDB:    version 1.23
+Date:       Tue Mar 17 07:16:37 2026
+CPU:        32 * Intel(R) Xeon(R) CPU E5-2630 v3 @ 2.40GHz
+CPUCache:   20480 KB
+long op: 79401.0 micros                              ... finished 100 ops                              ... finished 200 ops                              ... finished 300 ops                              ... finished 400 ops                              ... finished 500 ops                              ... finished 600 ops                              ... finished 700 ops                              ... finished 800 ops                              ... finished 900 ops                              ... finished 1000 ops                              ... finished 1500 ops                              ... finished 2000 ops                              ... finished 2500 ops                              ... finished 3000 ops                              ... finished 3500 ops                              ... finished 4000 ops                              ... finished 4500 ops                              ... finished 5000 ops                              ... finished 6000 ops                              ... finished 7000 ops                              ... finished 8000 ops                              ... finished 9000 ops                              ... finished 10000 ops                              ... finished 15000 ops                              ... finished 20000 ops                              ... finished 25000 ops                              ... finished 30000 ops                              ... finished 35000 ops                              ... finished 40000 ops                              ... finished 45000 ops                              ... finished 50000 ops                              ... finished 60000 ops                              ... finished 70000 ops                              ... finished 80000 ops                              ... finished 90000 ops                              ... finished 100000 ops                              ... finished 150000 ops                              ... finished 200000 ops                              ... finished 250000 ops                              ... finished 300000 ops                              ... finished 350000 ops                              ... finished 400000 ops                              ... finished 450000 ops                              ... finished 500000 ops                              ... finished 600000 ops                              ... finished 700000 ops                              ... finished 800000 ops                              ... finished 900000 ops                              ... finished 1000000 ops                              ... finished 1100000 ops                              ... finished 1200000 ops                              ... finished 1300000 ops                              ... finished 1400000 ops                              long op: 20098.0 micros                              ... finished 1500000 ops                              ... finished 1600000 ops                              ... finished 1700000 ops                              ... finished 1800000 ops                              ... finished 1900000 ops                              long op: 27496.0 micros                              ... finished 2000000 ops                              ... finished 2100000 ops                              ... finished 2200000 ops                              ... finished 2300000 ops                              ... finished 2400000 ops                              long op: 25414.0 micros                              ... finished 2500000 ops                              ... finished 2600000 ops                              ... finished 2700000 ops                              ... finished 2800000 ops                              ... finished 2900000 ops                              ... finished 3000000 ops                              ... finished 3100000 ops                              ... finished 3200000 ops                              ... finished 3300000 ops                              ... finished 3400000 ops                              ... finished 3500000 ops                              ... finished 3600000 ops                              ... finished 3700000 ops                              ... finished 3800000 ops                              ... finished 3900000 ops                              long op: 20167.0 micros                              long op: 28365.0 micros                              ... finished 4000000 ops                              ... finished 4100000 ops                              ... finished 4200000 ops                              ... finished 4300000 ops                              ... finished 4400000 ops                              long op: 30630.0 micros                              ... finished 4500000 ops                              ... finished 4600000 ops                              ... finished 4700000 ops                              ... finished 4800000 ops                              ... finished 4900000 ops                              ... finished 5000000 ops                              Keys:       16 bytes each
+Values:     1024 bytes each (512 bytes after compression)
+Entries:    5000000
+RawSize:    4959.1 MB (estimated)
+FileSize:   2517.7 MB (estimated)
+------------------------------------------------
+readseq      :       0.786 micros/op; 1261.5 MB/s
+Microseconds per op:
+Count: 5000000  Average: 0.7862  StdDev: 60.10
+Min: 0.0000  Median: 0.6103  Max: 79401.0000
+------------------------------------------------------
+[       0,       1 ) 4096188  81.924%  81.924% ################
+[       1,       2 )  589840  11.797%  93.721% ##
+[       2,       3 )     131   0.003%  93.723% 
+[       3,       4 )   22960   0.459%  94.182% 
+[       4,       5 )  100161   2.003%  96.186% 
+[       5,       6 )   73630   1.473%  97.658% 
+[       6,       7 )   55005   1.100%  98.758% 
+[       7,       8 )   33627   0.673%  99.431% 
+[       8,       9 )   11710   0.234%  99.665% 
+[       9,      10 )    6418   0.128%  99.793% 
+[      10,      12 )    6027   0.121%  99.914% 
+[      12,      14 )    1332   0.027%  99.941% 
+[      14,      16 )     621   0.012%  99.953% 
+[      16,      18 )     398   0.008%  99.961% 
+[      18,      20 )     266   0.005%  99.966% 
+[      20,      25 )     487   0.010%  99.976% 
+[      25,      30 )     242   0.005%  99.981% 
+[      30,      35 )     145   0.003%  99.984% 
+[      35,      40 )     137   0.003%  99.987% 
+[      40,      45 )      56   0.001%  99.988% 
+[      45,      50 )      17   0.000%  99.988% 
+[      50,      60 )      21   0.000%  99.988% 
+[      60,      70 )       6   0.000%  99.989% 
+[      80,      90 )       2   0.000%  99.989% 
+[      90,     100 )       1   0.000%  99.989% 
+[     100,     120 )       1   0.000%  99.989% 
+[     160,     180 )       1   0.000%  99.989% 
+[     180,     200 )       1   0.000%  99.989% 
+[     200,     250 )       2   0.000%  99.989% 
+[     350,     400 )       2   0.000%  99.989% 
+[     400,     450 )       1   0.000%  99.989% 
+[     500,     600 )       1   0.000%  99.989% 
+[     600,     700 )       1   0.000%  99.989% 
+[    1000,    1200 )       3   0.000%  99.989% 
+[    1200,    1400 )       4   0.000%  99.989% 
+[    1400,    1600 )     299   0.006%  99.995% 
+[    1600,    1800 )      48   0.001%  99.996% 
+[    1800,    2000 )      27   0.001%  99.996% 
+[    2000,    2500 )      74   0.001%  99.998% 
+[    2500,    3000 )      18   0.000%  99.998% 
+[    3000,    3500 )      15   0.000%  99.999% 
+[    3500,    4000 )       8   0.000%  99.999% 
+[    4000,    4500 )       3   0.000%  99.999% 
+[    4500,    5000 )       4   0.000%  99.999% 
+[    5000,    6000 )       8   0.000%  99.999% 
+[    6000,    7000 )       6   0.000%  99.999% 
+[    7000,    8000 )       7   0.000%  99.999% 
+[    8000,    9000 )       4   0.000%  99.999% 
+[    9000,   10000 )       7   0.000%  99.999% 
+[   10000,   12000 )      11   0.000% 100.000% 
+[   14000,   16000 )       2   0.000% 100.000% 
+[   16000,   18000 )       2   0.000% 100.000% 
+[   18000,   20000 )       5   0.000% 100.000% 
+[   20000,   25000 )       2   0.000% 100.000% 
+[   25000,   30000 )       3   0.000% 100.000% 
+[   30000,   35000 )       1   0.000% 100.000% 
+[   70000,   80000 )       1   0.000% 100.000% 
+
