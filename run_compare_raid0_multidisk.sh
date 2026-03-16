@@ -2,7 +2,7 @@
 # RAID0 vs MultiDisk(LevelDB 改造版) 性能对比脚本
 #
 # 用法：
-#   1) 先在 leveldb 源码根目录应用 patch（见 db_bench_multidisk.patch）并重新编译 db_bench
+#   1) 先在 leveldb 源码根目录应用补丁（见 db_bench_multidisk_args_fix.patch）并重新编译 db_bench
 #   2) 修改下面的目录配置（RAID0_DB / MD_META / MD_DATA_DIRS）
 #   3) 运行：
 #        bash run_compare_raid0_multidisk.sh
@@ -14,6 +14,7 @@
 #       logs_<时间戳>/ 目录下：
 #         *.log 原始输出
 #         summary.md / summary.csv 汇总
+
 set -euo pipefail
 
 ############################################
@@ -30,7 +31,7 @@ MD_META=${MD_META:-"/mnt/sdb/leveldb_md_bench/meta"}
 
 # MultiDisk：DATA 目录列表（存 SST）。逗号分隔。
 # 重要：每个 data_dir 都应是“专门给本次测试用”的子目录。
-MD_DATA_DIRS=${MD_DATA_DIRS:-"/mnt/sdb/leveldb_md_bench/d0,/mnt/sdc/leveldb_md_bench/d1,/mnt/sdd/leveldb_md_bench/d2,/mnt/sde/leveldb_md_bench/d3,/mnt/sdf/leveldb_md_bench/d4"}
+MD_DATA_DIRS=${MD_DATA_DIRS:-"/mnt/sdb/leveldb_md_bench/d0,/mnt/sdc/leveldb_md_bench/d1,/mnt/sdd/leveldb_md_bench/d2,/mnt/sde/leveldb_md_bench/d3,/mnt/sdk/leveldb_md_bench/d4"}
 
 # MultiDisk：要测的副本数（可以改成 "1 2 3"）
 MD_RF_LIST=${MD_RF_LIST:-"1 2"}
@@ -71,7 +72,7 @@ log() {
 }
 
 need_cmd() {
-  command -v "$1" 2>&1 || {
+  command -v "$1" >/dev/null 2>&1 || {
     echo "缺少命令：$1" >&2
     exit 1
   }
@@ -89,7 +90,7 @@ drop_caches() {
     echo 3 > /proc/sys/vm/drop_caches
     log "已 drop_caches（root）"
   else
-    if command -v sudo 2>&1; then
+    if command -v sudo >/dev/null 2>&1; then
       sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
       log "已 drop_caches（sudo）"
     else
@@ -98,18 +99,24 @@ drop_caches() {
   fi
 }
 
-mkdir_clean() {
+reset_dir() {
+  local d="$1"
+  rm -rf "$d"
+  mkdir -p "$d"
+}
+
+ensure_dir() {
   local d="$1"
   mkdir -p "$d"
 }
 
 # 运行一次 db_bench 并把输出落盘
 run_db_bench() {
-  local tag="$1"; shift
+  local tag="$1"
+  shift
   local logfile="$OUT_DIR/${tag}.log"
   log "运行：$tag"
-  # shellcheck disable=SC2068
-  "$DB_BENCH" $@ 2>&1 | tee "$logfile"
+  "$DB_BENCH" "$@" 2>&1 | tee "$logfile"
 }
 
 ############################################
@@ -119,6 +126,12 @@ run_db_bench() {
 need_cmd date
 need_cmd tee
 need_cmd python3
+need_cmd hostname
+need_cmd uname
+need_cmd sed
+need_cmd df
+need_cmd mkdir
+need_cmd rm
 
 # 允许用户通过 DB_BENCH 指定已编译好的二进制
 DB_BENCH=${DB_BENCH:-"./build/db_bench"}
@@ -158,11 +171,11 @@ log "输出目录：$OUT_DIR"
 # 解析 data_dirs（用于创建目录）
 IFS=',' read -r -a MD_DIR_ARR <<< "$MD_DATA_DIRS"
 
-# 创建目录
-mkdir_clean "$RAID0_DB"
-mkdir_clean "$MD_META"
+# 创建/清理测试目录
+reset_dir "$RAID0_DB"
+reset_dir "$MD_META"
 for d in "${MD_DIR_ARR[@]}"; do
-  mkdir_clean "$d"
+  reset_dir "$d"
 done
 
 ############################################
@@ -197,30 +210,30 @@ run_suite_raid0() {
     "--db=${RAID0_DB}" "--use_existing_db=0" "--benchmarks=fillseq" "--threads=1" \
     "${COMMON_OPTS[@]}" "--histogram=0"
 
-  # 2) 强制全库 compact（让读测试更稳定）
-  run_db_bench "${suite}_02_compact" \
-    "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=compact" "--threads=1" \
-    "${COMMON_OPTS[@]}" "--histogram=0"
+#   # 2) 强制全库 compact（让读测试更稳定）
+#   run_db_bench "${suite}_02_compact" \
+#     "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=compact" "--threads=1" \
+#     "${COMMON_OPTS[@]}" "--histogram=0"
 
-  # 3) stats
-  run_db_bench "${suite}_03_stats" \
-    "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=stats" "--threads=1" \
-    "${COMMON_OPTS[@]}" "--histogram=0"
+#   # 3) stats
+#   run_db_bench "${suite}_03_stats" \
+#     "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=stats" "--threads=1" \
+#     "${COMMON_OPTS[@]}" "--histogram=0"
 
-  # 4) 冷缓存随机读（不同线程）
-  for th in ${THREAD_LIST}; do
-    drop_caches
-    run_db_bench "${suite}_04_readrandom_cold_t${th}" \
-      "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
-      "${COMMON_OPTS[@]}" "--histogram=1"
-  done
+#   # 4) 冷缓存随机读（不同线程）
+#   for th in ${THREAD_LIST}; do
+#     drop_caches
+#     run_db_bench "${suite}_04_readrandom_cold_t${th}" \
+#       "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
+#       "${COMMON_OPTS[@]}" "--histogram=1"
+#   done
 
-  # 5) 热缓存随机读（不同线程）
-  for th in ${THREAD_LIST}; do
-    run_db_bench "${suite}_05_readrandom_warm_t${th}" \
-      "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
-      "${COMMON_OPTS[@]}" "--histogram=1"
-  done
+#   # 5) 热缓存随机读（不同线程）
+#   for th in ${THREAD_LIST}; do
+#     run_db_bench "${suite}_05_readrandom_warm_t${th}" \
+#       "--db=${RAID0_DB}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
+#       "${COMMON_OPTS[@]}" "--histogram=1"
+#   done
 
   # 6) 冷缓存顺序读（单线程）
   drop_caches
@@ -254,30 +267,30 @@ run_suite_multidisk() {
     "--db=${MD_META}" "--use_existing_db=0" "--benchmarks=fillseq" "--threads=1" \
     "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=0"
 
-  # 2) 强制全库 compact
-  run_db_bench "${suite}_02_compact" \
-    "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=compact" "--threads=1" \
-    "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=0"
+  # # 2) 强制全库 compact
+  # run_db_bench "${suite}_02_compact" \
+  #   "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=compact" "--threads=1" \
+  #   "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=0"
 
-  # 3) stats
-  run_db_bench "${suite}_03_stats" \
-    "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=stats" "--threads=1" \
-    "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=0"
+  # # 3) stats
+  # run_db_bench "${suite}_03_stats" \
+  #   "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=stats" "--threads=1" \
+  #   "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=0"
 
-  # 4) 冷缓存随机读（不同线程）
-  for th in ${THREAD_LIST}; do
-    drop_caches
-    run_db_bench "${suite}_04_readrandom_cold_t${th}" \
-      "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
-      "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=1"
-  done
+  # # 4) 冷缓存随机读（不同线程）
+  # for th in ${THREAD_LIST}; do
+  #   drop_caches
+  #   run_db_bench "${suite}_04_readrandom_cold_t${th}" \
+  #     "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
+  #     "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=1"
+  # done
 
-  # 5) 热缓存随机读（不同线程）
-  for th in ${THREAD_LIST}; do
-    run_db_bench "${suite}_05_readrandom_warm_t${th}" \
-      "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
-      "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=1"
-  done
+  # # 5) 热缓存随机读（不同线程）
+  # for th in ${THREAD_LIST}; do
+  #   run_db_bench "${suite}_05_readrandom_warm_t${th}" \
+  #     "--db=${MD_META}" "--use_existing_db=1" "--benchmarks=readrandom" "--threads=${th}" \
+  #     "${COMMON_OPTS[@]}" "${MD_OPTS[@]}" "--histogram=1"
+  # done
 
   # 6) 冷缓存顺序读（单线程）
   drop_caches

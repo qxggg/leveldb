@@ -4,9 +4,14 @@
 
 #include <sys/types.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
 
 #include "leveldb/cache.h"
 #include "leveldb/comparator.h"
@@ -461,6 +466,8 @@ class Benchmark {
     std::vector<std::string> out;
     if (dirs == nullptr) return out;
     std::string s(dirs);
+    // Defensive handling: some flag parsers may pass the value as "=...".
+    if (!s.empty() && s[0] == "="[0]) s.erase(0, 1);
     size_t i = 0;
     while (i <= s.size()) {
       size_t j = s.find(',', i);
@@ -1185,10 +1192,43 @@ int main(int argc, char** argv) {
     } else if (sscanf(argv[i], "--enable_multi_disk=%d%c", &n, &junk) == 1 &&
                (n == 0 || n == 1)) {
       FLAGS_enable_multi_disk = n;
-    } else if (strncmp(argv[i], "--data_dirs=", 11) == 0) {
-      FLAGS_data_dirs = argv[i] + 11;
+    } else if (strcmp(argv[i], "--enable_multi_disk") == 0) {
+      // Also accept: --enable_multi_disk  and  --enable_multi_disk 0/1
+      if (i + 1 < argc &&
+          sscanf(argv[i + 1], "%d%c", &n, &junk) == 1 &&
+          (n == 0 || n == 1)) {
+        FLAGS_enable_multi_disk = n;
+        ++i;
+      } else {
+        FLAGS_enable_multi_disk = true;
+      }
+    } else if (strncmp(argv[i], "--data_dirs=", 12) == 0) {
+      FLAGS_data_dirs = argv[i] + 12;
+      if (FLAGS_data_dirs != nullptr && FLAGS_data_dirs[0] == '\0') {
+        std::fprintf(stderr, "[MultiDisk] --data_dirs cannot be empty\n");
+        std::exit(1);
+      }
+    } else if (strcmp(argv[i], "--data_dirs") == 0) {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "[MultiDisk] --data_dirs requires an argument\n");
+        std::exit(1);
+      }
+      FLAGS_data_dirs = argv[++i];
+      if (FLAGS_data_dirs != nullptr && FLAGS_data_dirs[0] == '\0') {
+        std::fprintf(stderr, "[MultiDisk] --data_dirs cannot be empty\n");
+        std::exit(1);
+      }
     } else if (sscanf(argv[i], "--replication_factor=%d%c", &n, &junk) == 1) {
       FLAGS_replication_factor = n;
+    } else if (strcmp(argv[i], "--replication_factor") == 0) {
+      if (i + 1 >= argc ||
+          sscanf(argv[i + 1], "%d%c", &n, &junk) != 1) {
+        std::fprintf(stderr,
+                     "[MultiDisk] --replication_factor requires an integer\n");
+        std::exit(1);
+      }
+      FLAGS_replication_factor = n;
+      ++i;
     } else if (strncmp(argv[i], "--db=", 5) == 0) {
       FLAGS_db = argv[i] + 5;
     } else {
