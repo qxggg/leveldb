@@ -1,0 +1,7 @@
+config,tag,benchmark,mode,threads,micros_per_op,ops_per_sec,mb_per_sec,median_us,p95_ub_us,p99_ub_us
+md_rf5,md_rf5_01_fillseq,fillseq,na,1,75.679,13213.7,51.8,,,
+md_rf5,md_rf5_02_compact,compact,na,1,40906264.000,0.0,,,,
+md_rf5,md_rf5_03_readseqshard_full_t10,readseqshard,na,10,26.188,38185.4,1316.9,1.0,14,450
+raid0,raid0_01_fillseq,fillseq,na,1,15.376,65036.4,255.0,,,
+raid0,raid0_02_compact,compact,na,1,9304814.000,0.1,,,,
+raid0,raid0_03_readseqshard_full_t10,readseqshard,na,10,38.533,25951.8,979.8,0.9,12,16

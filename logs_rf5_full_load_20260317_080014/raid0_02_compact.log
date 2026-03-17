@@ -1,0 +1,11 @@
+LevelDB:    version 1.23
+Date:       Tue Mar 17 08:05:03 2026
+CPU:        32 * Intel(R) Xeon(R) CPU E5-2630 v3 @ 2.40GHz
+CPUCache:   20480 KB
+Keys:       16 bytes each
+Values:     4096 bytes each (2048 bytes after compression)
+Entries:    20000000
+RawSize:    78430.2 MB (estimated)
+FileSize:   39367.7 MB (estimated)
+------------------------------------------------
+compact      : 10493342.000 micros/op;

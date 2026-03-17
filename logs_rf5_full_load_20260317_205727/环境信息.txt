@@ -1,0 +1,127 @@
+========== 环境信息 ==========
+主机：node02
+时间：2026年 03月 17日 星期二 20:57:27 CST
+内核：Linux node02 5.4.0-150-generic #167~18.04.1-Ubuntu SMP Wed May 24 00:51:42 UTC 2023 x86_64 x86_64 x86_64 GNU/Linux
+CPU：CPU(s):              32;On-line CPU(s) list: 0-31;Socket(s):           2;Model name:          Intel(R) Xeon(R) CPU E5-2630 v3 @ 2.40GHz;NUMA node0 CPU(s):   0-7,16-23;NUMA node1 CPU(s):   8-15,24-31;
+内存：              total        used        free      shared  buff/cache   available;Mem:           251G        2.2G        205G         18M         43G        247G;
+磁盘：
+  NAME     SIZE TYPE  MOUNTPOINT
+  loop0     74M loop  /snap/core22/2339
+  loop1  218.4M loop  /snap/gnome-3-34-1804/93
+  loop2   63.8M loop  /snap/core20/2686
+  loop3    2.1M loop  /snap/gnome-calculator/972
+  loop4    9.4M loop  /snap/gnome-characters/805
+  loop5  669.8M loop  /snap/gnome-46-2404/145
+  loop6    516K loop  /snap/gnome-characters/797
+  loop7  516.2M loop  /snap/gnome-42-2204/226
+  loop8    2.2M loop  /snap/gnome-calculator/970
+  loop9   48.1M loop  /snap/snapd/25935
+  loop10  55.5M loop  /snap/core18/2979
+  loop11  91.7M loop  /snap/gtk-common-themes/1535
+  loop12 218.4M loop  /snap/gnome-3-34-1804/90
+  loop13   1.7M loop  /snap/gnome-system-monitor/193
+  loop14   860K loop  /snap/gnome-logs/123
+  loop15 349.7M loop  /snap/gnome-3-38-2004/143
+  loop16 151.4M loop  /snap/docker/3377
+  loop17  63.8M loop  /snap/core20/2717
+  loop18 349.7M loop  /snap/gnome-3-38-2004/140
+  loop19 290.8M loop  /snap/mesa-2404/912
+  loop20   1.6M loop  /snap/gnome-system-monitor/186
+  loop21 606.1M loop  /snap/gnome-46-2404/153
+  loop22  55.5M loop  /snap/core18/2999
+  loop23  65.1M loop  /snap/gtk-common-themes/1515
+  loop24  50.9M loop  /snap/snapd/25577
+  loop25   395M loop  /snap/mesa-2404/1165
+  loop26     4K loop  /snap/bare/5
+  loop27  66.9M loop  
+  loop28 531.4M loop  /snap/gnome-42-2204/247
+  loop29   860K loop  /snap/gnome-logs/129
+  loop30  66.9M loop  /snap/core24/1349
+  loop31  66.9M loop  /snap/core24/1499
+  loop32    74M loop  /snap/core22/2292
+  sda    558.9G disk  
+  ├─sda1   512M part  /boot/efi
+  └─sda2 558.4G part  /
+  sdb      3.7T disk  
+  └─sdb1   3.7T part  /mnt/sdb
+  sdc      3.7T disk  
+  └─sdc1   3.7T part  /mnt/sdc
+  sdd      3.7T disk  
+  └─sdd1   3.7T part  /mnt/sdd
+  sde      3.7T disk  
+  └─sde1   3.7T part  /mnt/sde
+  sdf      3.7T disk  
+  ├─sdf1   3.7T part  
+  └─md0   18.2T raid0 /mnt/raid0
+  sdg      3.7T disk  
+  └─md0   18.2T raid0 /mnt/raid0
+  sdh      3.7T disk  
+  └─md0   18.2T raid0 /mnt/raid0
+  sdi      3.7T disk  
+  └─md0   18.2T raid0 /mnt/raid0
+  sdj      3.7T disk  
+  └─md0   18.2T raid0 /mnt/raid0
+  sdk      3.7T disk  
+  └─sdk1   3.7T part  /mnt/sdk
+  sdl      3.7T disk  
+  sdm      3.7T disk  
+文件系统：
+  Filesystem      Size  Used Avail Use% Mounted on
+  udev            126G     0  126G   0% /dev
+  tmpfs            26G  2.9M   26G   1% /run
+  /dev/sda2       549G  436G   86G  84% /
+  tmpfs           126G     0  126G   0% /dev/shm
+  tmpfs           5.0M     0  5.0M   0% /run/lock
+  tmpfs           126G     0  126G   0% /sys/fs/cgroup
+  /dev/loop1      219M  219M     0 100% /snap/gnome-3-34-1804/93
+  /dev/loop4      9.5M  9.5M     0 100% /snap/gnome-characters/805
+  /dev/loop3      2.2M  2.2M     0 100% /snap/gnome-calculator/972
+  /dev/loop2       64M   64M     0 100% /snap/core20/2686
+  /dev/loop5      670M  670M     0 100% /snap/gnome-46-2404/145
+  /dev/loop6      640K  640K     0 100% /snap/gnome-characters/797
+  /dev/loop7      517M  517M     0 100% /snap/gnome-42-2204/226
+  /dev/loop8      2.3M  2.3M     0 100% /snap/gnome-calculator/970
+  /dev/loop9       49M   49M     0 100% /snap/snapd/25935
+  /dev/sda1       511M  5.3M  506M   2% /boot/efi
+  /dev/loop11      92M   92M     0 100% /snap/gtk-common-themes/1535
+  /dev/loop10      56M   56M     0 100% /snap/core18/2979
+  /dev/loop12     219M  219M     0 100% /snap/gnome-3-34-1804/90
+  /dev/loop13     1.8M  1.8M     0 100% /snap/gnome-system-monitor/193
+  /dev/loop14     896K  896K     0 100% /snap/gnome-logs/123
+  /dev/loop15     350M  350M     0 100% /snap/gnome-3-38-2004/143
+  /dev/loop16     152M  152M     0 100% /snap/docker/3377
+  /dev/loop18     350M  350M     0 100% /snap/gnome-3-38-2004/140
+  /dev/loop19     291M  291M     0 100% /snap/mesa-2404/912
+  /dev/loop20     1.7M  1.7M     0 100% /snap/gnome-system-monitor/186
+  /dev/loop21     607M  607M     0 100% /snap/gnome-46-2404/153
+  /dev/loop23      66M   66M     0 100% /snap/gtk-common-themes/1515
+  /dev/loop24      51M   51M     0 100% /snap/snapd/25577
+  /dev/loop25     395M  395M     0 100% /snap/mesa-2404/1165
+  /dev/loop26     128K  128K     0 100% /snap/bare/5
+  /dev/loop28     532M  532M     0 100% /snap/gnome-42-2204/247
+  /dev/loop29     896K  896K     0 100% /snap/gnome-logs/129
+  tmpfs            26G   40K   26G   1% /run/user/1000
+  /dev/loop32      74M   74M     0 100% /snap/core22/2292
+  /dev/md0         19T   74G   19T   1% /mnt/raid0
+  /dev/sdb1       3.6T   44G  3.6T   2% /mnt/sdb
+  /dev/sdc1       3.6T   44G  3.6T   2% /mnt/sdc
+  /dev/sdd1       3.6T   44G  3.6T   2% /mnt/sdd
+  /dev/sde1       3.6T   44G  3.6T   2% /mnt/sde
+  /dev/sdk1       3.6T   44G  3.6T   2% /mnt/sdk
+  /dev/loop30      67M   67M     0 100% /snap/core24/1349
+  /dev/loop17      64M   64M     0 100% /snap/core20/2717
+  /dev/loop0       74M   74M     0 100% /snap/core22/2339
+  /dev/loop22      56M   56M     0 100% /snap/core18/2999
+  /dev/loop31      67M   67M     0 100% /snap/core24/1499
+db_bench：./build/db_bench
+RAID0_DB：/mnt/raid0/leveldb_raid0_full_load
+MD_META：/home/nsq/leveldb_md_rf5_meta
+MD_DATA_DIRS：/mnt/sdb/leveldb_md_rf5/d0,/mnt/sdc/leveldb_md_rf5/d1,/mnt/sdd/leveldb_md_rf5/d2,/mnt/sde/leveldb_md_rf5/d3,/mnt/sdk/leveldb_md_rf5/d4
+MD_RF：5
+NUM：20000000
+VALUE_SIZE：4096
+FULL_SCAN_THREADS：10
+FULL_SCAN_READS：20000000
+RUN_RANDOM：0
+RANDOM_THREADS：64
+RANDOM_READS_PER_THREAD：10000
